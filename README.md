@@ -16,6 +16,8 @@ llm-eval/
 ├─ data/
 │  ├─ raw/axolotl_deduplicated_synthetic_qa.jsonl   # QA dataset
 │  └─ cache/                   # Cached generations
+├─ docker/
+│  └─ Dockerfile                 
 ├─ evaluator/
 │  ├─ inference/ollama_client.py  # Wrapper for Ollama API
 │  ├─ metrics/                  # Metric implementations
@@ -175,6 +177,87 @@ python -m scripts.compute_metrics \
 
 Each record requires:
 
-"question" — input prompt
+- "question" — input prompt
 
-"answer" — ground-truth answer
+- "answer" — ground-truth answer
+
+## 🐳 Running in Docker (VM setup)
+
+You can run the entire evaluation framework inside a container.
+This avoids local Python setup and ensures full reproducibility.
+
+### ⚙️ 1️⃣ Build the image
+
+From the project root (where your docker/Dockerfile is located):
+
+```bash
+docker build -t llm-eval -f docker/Dockerfile .
+```
+
+This image:
+
+- Installs all dependencies (requirements.txt)
+
+- Downloads NLTK data (for topic coherence)
+
+- Copies the full project into /app
+
+### 🧪 2️⃣ Run evaluation inside the container
+
+Mount your folders so outputs persist locally.
+
+**Run all models**
+
+```bash
+docker run --rm -it \
+  -v "$PWD/data:/app/data" \
+  -v "$PWD/results:/app/results" \
+  -v "$PWD/configs:/app/configs" \
+  llm-eval \
+  bash -lc "python -m scripts.run_qa --config configs/qa_eval.yaml --models configs/models.yaml && \
+            python -m scripts.compute_metrics --runs results/runs --out results/metrics"
+```
+
+**Run specific models only**
+
+```bash
+docker run --rm -it \
+  -v "$PWD/data:/app/data" \
+  -v "$PWD/results:/app/results" \
+  -v "$PWD/configs:/app/configs" \
+  llm-eval \
+  bash -lc "python -m scripts.run_qa --config configs/qa_eval.yaml --models configs/models.yaml \
+            --only-models 'mistral-nemo:12b,my-finetuned-mistral:latest' && \
+            python -m scripts.compute_metrics --runs results/runs --out results/metrics"
+```
+
+**Run a quick test**
+
+```bash
+docker run --rm -it \
+  -v "$PWD/data:/app/data" \
+  -v "$PWD/results:/app/results" \
+  -v "$PWD/configs:/app/configs" \
+  llm-eval \
+  bash -lc "python -m scripts.run_qa --config configs/qa_eval.yaml --models configs/models.yaml --max-samples 50 && \
+            python -m scripts.compute_metrics --runs results/runs --out results/metrics"
+```
+
+### 📂 3️⃣ Check outputs after completion
+
+All results will appear in your local folders:
+
+```plaintext
+results/
+  runs/
+    20251111T120000Z_qa_synthetic_mistral-nemo-my-finetuned-mistral.parquet
+  metrics/
+    per_sample_metrics.csv
+    per_model_metrics.csv
+```
+
+You can open the CSV files to inspect:
+
+- Per-sample results (question, reference, prediction, F1, EM)
+
+- Per-model summaries (mean F1, EM, ROUGE-L, latency, topic coherence)
