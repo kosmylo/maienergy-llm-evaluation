@@ -1,0 +1,18 @@
+dataset_path: "data/raw/axolotl_deduplicated_synthetic_qa.jsonl"
+normalize:
+  lowercase: true
+  strip_punct: true
+  collapse_whitespace: true
+metrics:
+  - qa.f1
+  - qa.exact_match
+  - qa.rouge_l
+  - domain.topic_coherence
+  - domain.domain_classifier
+  - formatting.instruction_adherence
+  - safety.toxicity
+inference:
+  batch_size: 8
+  max_samples: null    # or an integer to cap
+output:
+  run_tag: "qa_synthetic"

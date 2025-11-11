@@ -1,0 +1,17 @@
+ollama:
+  base_url: "http://ollama-server.ai.ubi/"
+  default_options:
+    temperature: 0.0
+    num_ctx: 4096
+
+models:
+  - name: "mistral-nemo:12b"
+    provider: "ollama"
+    options: { temperature: 0.0 }
+  - name: "command-r:35b"
+    provider: "ollama"
+    options: { temperature: 0.0 }
+  - name: "my-finetuned-mistral:latest"
+    provider: "ollama"
+  - name: "my-finetuned-command:latest"
+    provider: "ollama"
