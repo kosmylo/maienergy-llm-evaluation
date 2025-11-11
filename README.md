@@ -181,10 +181,11 @@ Each record requires:
 
 - "answer" — ground-truth answer
 
+---
+
 ## 🐳 Running in Docker (VM setup)
 
 You can run the entire evaluation framework inside a container.
-This avoids local Python setup and ensures full reproducibility.
 
 ### ⚙️ 1️⃣ Build the image
 
@@ -209,7 +210,8 @@ Mount your folders so outputs persist locally.
 **Run all models**
 
 ```bash
-docker run --rm -it \
+docker run -d --rm \
+  --name llm-eval-job \
   -v "$PWD/data:/app/data" \
   -v "$PWD/results:/app/results" \
   -v "$PWD/configs:/app/configs" \
@@ -221,7 +223,8 @@ docker run --rm -it \
 **Run specific models only**
 
 ```bash
-docker run --rm -it \
+docker run -d --rm \
+  --name llm-eval-job \
   -v "$PWD/data:/app/data" \
   -v "$PWD/results:/app/results" \
   -v "$PWD/configs:/app/configs" \
@@ -234,7 +237,8 @@ docker run --rm -it \
 **Run a quick test**
 
 ```bash
-docker run --rm -it \
+docker run -d --rm \
+  --name llm-eval-job \
   -v "$PWD/data:/app/data" \
   -v "$PWD/results:/app/results" \
   -v "$PWD/configs:/app/configs" \
