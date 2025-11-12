@@ -14,5 +14,6 @@ metrics:
 inference:
   batch_size: 8
   max_samples: null    # or an integer to cap
+  timeout_s: 300
 output:
   run_tag: "qa_synthetic"

@@ -2,7 +2,8 @@ ollama:
   base_url: "http://ollama-server.ai.ubi/"
   default_options:
     temperature: 0.0
-    num_ctx: 4096
+    num_ctx: 1024
+    num_predict: 128
 
 models:
   - name: "mistral-nemo:12b"

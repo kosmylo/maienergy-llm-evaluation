@@ -16,6 +16,7 @@ RUN python - <<'PY'
 import nltk
 nltk.download('punkt')
 nltk.download('stopwords')
+nltk.download('punkt_tab')
 PY
 
 # Copy the whole project
