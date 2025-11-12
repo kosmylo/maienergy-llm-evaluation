@@ -2,6 +2,7 @@ import json
 from typing import Any, Dict, Tuple
 
 import requests
+import logging
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
 
@@ -34,8 +35,18 @@ class OllamaClient:
             "options": {**self.default_options, **(options_override or {})},
             "stream": False,
         }
-        resp = requests.post(url, data=json.dumps(payload), timeout=timeout_s)
-        resp.raise_for_status()
-        data = resp.json()
-        text = data.get("response", "")
-        return text, data
+
+        logger = logging.getLogger("eval")
+        logger.debug("POST %s | model=%s | timeout=%ss", url, model, timeout_s)
+
+        try:
+            resp = requests.post(url, data=json.dumps(payload), timeout=timeout_s)
+            resp.raise_for_status()
+            data = resp.json()
+            text = data.get("response", "")
+            if not text:
+                logger.warning("Empty response text | model=%s", model)
+            return text, data
+        except Exception as e:
+            logger.error("Ollama request failed | model=%s | url=%s | error=%s", model, url, e, exc_info=True)
+            raise

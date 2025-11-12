@@ -5,6 +5,7 @@ import os
 import time
 from datetime import datetime
 from pathlib import Path
+import logging
 
 import pandas as pd
 import yaml
@@ -13,7 +14,7 @@ from tqdm import tqdm
 
 from evaluator.io import read_jsonl
 from evaluator.inference.ollama_client import OllamaClient
-from scripts.utils import ensure_dir, now_iso, stable_hash
+from scripts.utils import ensure_dir, now_iso, stable_hash, setup_logging
 
 
 def build_prompt(sample: dict, prompt_cfg: dict) -> str:
@@ -55,6 +56,9 @@ def build_prompt(sample: dict, prompt_cfg: dict) -> str:
 
 
 def main():
+    logger = setup_logging()
+    logger.info("Run initiated — all logs will be written to timestamped log file under logs/")
+    
     load_dotenv()
 
     parser = argparse.ArgumentParser(description="Batch QA inference via Ollama.")
@@ -74,6 +78,8 @@ def main():
         qa_cfg = yaml.safe_load(f)
     with open(args.models, "r", encoding="utf-8") as f:
         model_cfg = yaml.safe_load(f)
+    
+    logger.info("Loaded configs | qa=%s | models=%s", args.config, args.models)
 
     dataset_path = qa_cfg["dataset_path"]
     prompt_cfg = qa_cfg.get("prompt", {}) or {}
@@ -91,6 +97,8 @@ def main():
         records = records[: args.max_samples]
     elif infer_cfg.get("max_samples") is not None:
         records = records[: int(infer_cfg["max_samples"])]
+    
+    logger.info("Dataset loaded from %s | samples=%d", dataset_path, len(records))
 
     if normalize_input.get("strip_whitespace", True):
         for r in records:
@@ -103,9 +111,14 @@ def main():
     base_url = model_cfg["ollama"]["base_url"]
     default_opts = model_cfg["ollama"].get("default_options", {}) or {}
     client = OllamaClient(base_url=base_url, default_options=default_opts)
+    
+    logger.info("Ollama base_url=%s | default_options=%s", base_url, default_opts)
 
     # Load models
     models = [m for m in model_cfg["models"] if m.get("provider") == "ollama"]
+
+    logger.info("Total models in config: %d", len(model_cfg.get("models", [])))
+    logger.info("Evaluating Ollama models: %s", [m["name"] for m in models])
 
     # Filter if user passed --only-models
     if args.only_models:
@@ -116,7 +129,7 @@ def main():
                 f"No matching models found for {allowed}. "
                 f"Available models: {[m['name'] for m in model_cfg['models']]}"
             )
-        print(f"→ Filtering to {len(models)} models: {[m['name'] for m in models]}")
+        logger.info("→ Filtering to %d models: %s", len(models), [m['name'] for m in models])
 
     batch_size = int(infer_cfg.get("batch_size", 8))
     timeout_s = int(infer_cfg.get("timeout_s", 60))
@@ -129,9 +142,13 @@ def main():
 
     pbar = tqdm(total=total, desc="Generating", unit="gen")
 
+    logger.info("Run tag=%s | batch_size=%s | timeout_s=%s | out_dir=%s", run_tag, batch_size, timeout_s, str(out_dir))
+
     for model_entry in models:
         model_name = model_entry["name"]
         options_override = model_entry.get("options", {}) or {}
+
+        logger.info("Starting model: %s | options=%s", model_name, options_override)
 
         for idx, sample in enumerate(records):
             prompt = build_prompt(sample, prompt_cfg)
@@ -149,6 +166,7 @@ def main():
             except Exception as e:
                 resp_text, raw_response = "", {}
                 error = str(e)
+                logger.error("Generation failed | model=%s | sample_id=%s | error=%s", model_name, idx, error, exc_info=True)
 
             latency_ms = int((time.time() - started_ts) * 1000)
 
@@ -181,20 +199,27 @@ def main():
     model_names = "-".join([m["name"].split(":")[0].replace("/", "_") for m in models])
     fname_base = f"{ts}_{run_tag}_{model_names}"
 
+    logger.info("Writing outputs | rows=%d | formats=%s | base=%s", len(df), formats, fname_base)
+
     ensure_dir(out_dir)
 
     if "parquet" in formats:
         out_path = out_dir / f"{fname_base}.parquet"
         df.to_parquet(out_path, index=False)
-        print(f"Saved → {out_path}")
+        logger.info("Saved → %s", out_path)
 
     if "jsonl" in formats:
         out_path_jsonl = out_dir / f"{fname_base}.jsonl"
         with out_path_jsonl.open("w", encoding="utf-8") as f:
             for _, row in df.iterrows():
                 f.write(json.dumps(row.to_dict(), ensure_ascii=False) + "\n")
-        print(f"Saved → {out_path_jsonl}")
+        logger.info("Saved → %s", out_path_jsonl)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:
+        # global catch to ensure errors land in logs/eval.log
+        logging.getLogger("eval").exception("Unhandled error in run_qa.py: %s", e)
+        raise SystemExit(1)

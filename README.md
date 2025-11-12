@@ -30,6 +30,7 @@ llm-eval/
 ├─ results/
 │  ├─ runs/                     # Raw generation outputs
 │  └─ metrics/                  # Computed metric tables
+├─ logs/                        # Timestamped run logs (eval_YYYYMMDDTHHMMSS.log)
 └─ README.md
 ```
 
@@ -145,10 +146,11 @@ python -m scripts.compute_metrics \
 
 ✨ Output files
 
-| File                                     | Description                                                     |
-| ---------------------------------------- | --------------------------------------------------------------- |
-| `results/metrics/per_sample_metrics.csv` | Per-question metrics (F1, EM, ROUGE-L, adherence flags)         |
-| `results/metrics/per_model_metrics.csv`  | Aggregated per-model means + 95% CI + latency + topic coherence |
+| File                                                              | Description                                                     |
+| ----------------------------------------------------------------- | --------------------------------------------------------------- |
+| `results/metrics/per_sample_metrics_<timestamp>.csv`              | Per-question metrics (F1, EM, ROUGE-L, adherence flags)        |
+| `results/metrics/per_model_metrics_<timestamp>.csv`               | Aggregated per-model means + 95% CI + latency + topic coherence |
+| `results/metrics/latest_per_model_metrics.csv` *(symlink, optional)* | Points to the most recent per-model metrics file               |
 
 ---
 
@@ -247,6 +249,30 @@ docker run -d --rm \
             python -m scripts.compute_metrics --runs results/runs --out results/metrics"
 ```
 
+Follow logs live:
+
+```bash
+docker logs -f llm-eval-job
+```
+
+One-time snapshot of logs:
+
+```bash
+docker logs llm-eval-job
+```
+
+Check if it’s still running:
+
+```bash
+docker ps
+```
+
+Stop it manually:
+
+```bash
+docker stop llm-eval-job
+```
+
 ### 📂 3️⃣ Check outputs after completion
 
 All results will appear in your local folders:
@@ -256,8 +282,12 @@ results/
   runs/
     20251111T120000Z_qa_synthetic_mistral-nemo-my-finetuned-mistral.parquet
   metrics/
-    per_sample_metrics.csv
-    per_model_metrics.csv
+    per_sample_metrics_20251111T120945Z.csv
+    per_model_metrics_20251111T120945Z.csv
+    latest_per_model_metrics.csv -> per_model_metrics_20251111T120945Z.csv
+
+logs/
+  eval_20251111T120900.log
 ```
 
 You can open the CSV files to inspect:
@@ -265,3 +295,5 @@ You can open the CSV files to inspect:
 - Per-sample results (question, reference, prediction, F1, EM)
 
 - Per-model summaries (mean F1, EM, ROUGE-L, latency, topic coherence)
+
+The detailed run log is in `logs/eval_<timestamp>.log`.

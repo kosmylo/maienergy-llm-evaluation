@@ -7,6 +7,8 @@ import argparse
 import json
 from pathlib import Path
 from typing import Dict, List, Tuple
+import logging
+from datetime import datetime
 
 import pandas as pd
 
@@ -18,19 +20,28 @@ from evaluator.metrics.domain.topic_coherence import topic_coherence_cv
 from evaluator.metrics.formatting.instruction_adherence import (
     check_instruction_adherence,
 )
+from scripts.utils import setup_logging
 
 
 SUPPORTED_EXT = (".parquet", ".jsonl")
 
 
 def load_runs(path: Path) -> pd.DataFrame:
+    logger = logging.getLogger("eval")
+    logger.info("Loading runs from %s", path)
     if path.is_file():
-        return load_one(path)
+        df = load_one(path)
+        logger.info("Loaded single run file: %s | rows=%d", path, len(df))
+        return df
     elif path.is_dir():
         frames = []
         for p in sorted(path.glob("*")):
             if p.suffix.lower() in SUPPORTED_EXT:
-                frames.append(load_one(p))
+                try:
+                    frames.append(load_one(p))
+                    logger.info("Loaded: %s | rows=%d", p, len(frames[-1]))
+                except Exception as e:
+                    logger.error("Failed to load %s | error=%s", p, e, exc_info=True)
         if not frames:
             raise SystemExit(f"No run files found under {path}")
         return pd.concat(frames, ignore_index=True)
@@ -39,6 +50,7 @@ def load_runs(path: Path) -> pd.DataFrame:
 
 
 def load_one(p: Path) -> pd.DataFrame:
+    logger = logging.getLogger("eval")
     if p.suffix.lower() == ".parquet":
         df = pd.read_parquet(p)
     elif p.suffix.lower() == ".jsonl":
@@ -52,6 +64,7 @@ def load_one(p: Path) -> pd.DataFrame:
     else:
         raise ValueError(f"Unsupported file type: {p}")
     if "model" not in df.columns:
+        logger.error("Column 'model' missing in %s | available=%s", p, list(df.columns))
         raise ValueError(f"'model' column missing in {p}")
     return df
 
@@ -119,6 +132,10 @@ def compute_topic_coherence(per_sample: pd.DataFrame) -> Dict[str, float]:
 
 
 def main():
+    logger = setup_logging()
+
+    timestamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+
     parser = argparse.ArgumentParser(description="Compute QA metrics for run files.")
     parser.add_argument(
         "--runs",
@@ -136,23 +153,50 @@ def main():
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    logger.info("Computing metrics | runs=%s | out=%s", runs_path, out_dir)
+
     df = load_runs(runs_path)
 
+    logger.info("Total loaded rows: %d", len(df))
+
     per_sample = compute_per_sample(df)
-    per_sample_out = out_dir / "per_sample_metrics.csv"
+
+    logger.info("Per-sample computed | rows=%d", len(per_sample))
+
+    per_sample_out = out_dir / f"per_sample_metrics_{timestamp}.csv"
     per_sample.to_csv(per_sample_out, index=False)
-    print(f"Saved per-sample metrics → {per_sample_out}")
+    logger.info("Saved per-sample metrics → %s", per_sample_out)
 
     # Aggregate classic metrics
     per_model = aggregate_per_model(per_sample)
+
+    logger.info("Per-model aggregated | models=%d", len(per_model))
+
     # Topic coherence (added as a column)
     tc = compute_topic_coherence(per_sample)
+    
+    logger.info("Topic coherence computed for %d models", len([k for k,v in tc.items() if v is not None]))
+
     per_model["topic_coherence_c_v"] = per_model["model"].map(tc)
 
-    per_model_out = out_dir / "per_model_metrics.csv"
+    per_model_out = out_dir / f"per_model_metrics_{timestamp}.csv"
     per_model.to_csv(per_model_out, index=False)
-    print(f"Saved per-model metrics → {per_model_out}")
+    logger.info("Saved per-model metrics → %s", per_model_out)
+
+    # (Optional) Update "latest" symlink for convenience
+    latest_link = out_dir / "latest_per_model_metrics.csv"
+    try:
+        if latest_link.exists() or latest_link.is_symlink():
+            latest_link.unlink()
+        latest_link.symlink_to(per_model_out.name)
+        logger.info("Updated symlink → %s -> %s", latest_link, per_model_out.name)
+    except Exception as e:
+        logger.warning("Could not update latest symlink: %s", e)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:
+        logging.getLogger("eval").exception("Unhandled error in compute_metrics.py: %s", e)
+        raise SystemExit(1)
